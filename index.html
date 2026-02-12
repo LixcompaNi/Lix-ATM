@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>LIX UNIFIED SYSTEM</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+    <style>
+        :root { --main: #00ff95; --bg: #000; --card: #0f0f0f; --text: #e0e0e0; --red: #ff3b30; --atm-bg: #0a1f0a; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; margin: 0; padding: 0; overflow: hidden; height: 100vh; }
+        
+        /* Глобальные экраны */
+        .view { display: none; height: 100vh; width: 100vw; overflow-y: auto; box-sizing: border-box; }
+        .view.active { display: block; }
+
+        /* --- MOBILE DESIGN --- */
+        .mobile-header { padding: 40px 20px; background: linear-gradient(180deg, #111, #000); border-bottom: 1px solid #222; text-align: center; }
+        .balance-val { font-size: 42px; font-weight: 800; color: #fff; text-shadow: 0 0 20px rgba(0,255,149,0.3); }
+        #chart_box { height: 220px; border-bottom: 1px solid #111; }
+        .asset-card { background: var(--card); border: 1px solid #1a1a1a; padding: 15px; border-radius: 20px; margin: 10px 20px; display: flex; align-items: center; }
+        .trade-btn { border: none; padding: 8px 15px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 10px; }
+
+        /* --- ATM DESIGN --- */
+        .atm-view { background: #000; border: 10px solid #222; }
+        .atm-screen { height: 85%; margin: 15px; background: radial-gradient(circle, var(--atm-bg) 0%, #000 100%); border: 2px solid #1a1a1a; padding: 20px; font-family: 'Courier New', monospace; }
+        .atm-btn { border: 1px solid var(--main); background: none; color: var(--main); padding: 15px; text-transform: uppercase; font-weight: bold; cursor: pointer; text-align: center; }
+        .atm-btn:active { background: var(--main); color: #000; }
+        .receipt { background: #eee; color: #000; padding: 10px; margin-top: 20px; font-size: 11px; display: none; }
+
+        /* Оверлеи */
+        .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 10000; padding: 30px; backdrop-filter: blur(10px); }
+        input { width: 100%; background: #111; border: 1px solid #333; color: #fff; padding: 15px; border-radius: 12px; margin-bottom: 15px; }
+
+        /* Навигация */
+        .nav { position: fixed; bottom: 0; width: 100%; background: rgba(10,10,10,0.9); border-top: 1px solid #222; display: flex; padding-bottom: 25px; z-index: 9000; }
+        .nav-item { flex: 1; text-align: center; padding: 15px; color: #444; font-size: 10px; font-weight: bold; }
+        .nav-item.active { color: var(--main); }
+    </style>
+</head>
+<body>
+
+<div id="mobile-view" class="view active">
+    <div class="mobile-header" onclick="openAdmin()">
+        <div style="font-size: 10px; color: #555; letter-spacing: 2px;">TOTAL LIQUIDITY</div>
+        <div class="balance-val" id="mob-bal">$0.00</div>
+    </div>
+    <div id="chart_box"></div>
+    <div style="padding: 15px 20px; font-size: 12px; color: var(--main);" onclick="openMint()">+ NEW GENESIS ASSET</div>
+    <div id="mobile-assets"></div>
+</div>
+
+<div id="atm-view" class="view">
+    <div class="atm-view" style="height: 100%;">
+        <div class="atm-screen">
+            <h3 style="color: var(--main); text-align: center;">LIX ATM TERMINAL</h3>
+            <div id="atm-bal-display" style="font-size: 24px; text-align: center; margin: 20px 0;">$0.00</div>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <div class="atm-btn" onclick="atmAction('withdraw')">Cash Out</div>
+                <div class="atm-btn" onclick="atmAction('deposit')">Deposit</div>
+                <div class="atm-btn" onclick="showReceipt()">Print Info</div>
+                <div class="atm-btn" onclick="switchView('mobile')">Exit</div>
+            </div>
+
+            <div id="receipt" class="receipt">
+                <center>-- LIX RECEIPT --</center>
+                <div id="receipt-data" style="margin: 10px 0;"></div>
+                <center>------------------</center>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="admin-ui" class="overlay">
+    <h2 style="color: var(--main);">System Admin</h2>
+    <input type="number" id="a-bal" placeholder="Overwrite Balance">
+    <button class="atm-btn" style="width: 100%;" onclick="saveAdmin()">Save</button>
+    <button onclick="closeOverlays()" style="background:none; border:none; color:red; width:100%; margin-top:20px;">Abort</button>
+</div>
+
+<div id="mint-ui" class="overlay">
+    <h2 style="color: var(--main);">Asset Minting</h2>
+    <input type="text" id="m-name" placeholder="Name">
+    <input type="text" id="m-sym" placeholder="Ticker">
+    <input type="number" id="m-price" placeholder="Initial Price">
+    <button class="atm-btn" style="width: 100%;" onclick="executeMint()">Mint ($4,000)</button>
+    <button onclick="closeOverlays()" style="background:none; border:none; color:red; width:100%; margin-top:20px;">Cancel</button>
+</div>
+
+<div class="nav">
+    <div class="nav-item active" id="n-mobile" onclick="switchView('mobile')">BANK</div>
+    <div class="nav-item" id="n-atm" onclick="switchView('atm')">ATM</div>
+    <div class="nav-item" onclick="alert('SIM Locked')">SIM</div>
+</div>
+
+<script>
+    const tg = window.Telegram.WebApp;
+    // Единая база данных
+    let db = JSON.parse(localStorage.getItem('lix_unified_v16')) || { balance: 100000.00, tokens: [] };
+
+    function init() {
+        tg.ready();
+        updateUI();
+        new TradingView.widget({
+            "autosize": true, "symbol": "BINANCE:BTCUSDT", "interval": "30",
+            "theme": "dark", "container_id": "chart_box", "hide_top_toolbar": true
+        });
+    }
+
+    function updateUI() {
+        const formattedBal = '$' + db.balance.toLocaleString('en-US', {minimumFractionDigits: 2});
+        document.getElementById('mob-bal').innerText = formattedBal;
+        document.getElementById('atm-bal-display').innerText = formattedBal;
+        
+        const list = document.getElementById('mobile-assets');
+        list.innerHTML = '';
+        db.tokens.forEach(t => {
+            list.innerHTML += `
+                <div class="asset-card">
+                    <div style="flex:1">
+                        <div style="font-weight:bold; color:#fff;">${t.name}</div>
+                        <div style="font-size:10px; color:#555;">${t.sym}</div>
+                    </div>
+                    <div style="text-align:right">
+                        <div style="color:var(--main); font-weight:bold;">$${t.price.toFixed(2)}</div>
+                        <button class="trade-btn" style="background:var(--red); color:#fff;" onclick="sellAsset('${t.sym}')">SELL</button>
+                    </div>
+                </div>`;
+        });
+        localStorage.setItem('lix_unified_v16', JSON.stringify(db));
+    }
+
+    function switchView(view) {
+        document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+        document.getElementById(view + '-view').classList.add('active');
+        document.getElementById('n-' + view).classList.add('active');
+        tg.HapticFeedback.impactOccurred('medium');
+    }
+
+    // Логика банкомата
+    function atmAction(type) {
+        const amount = parseFloat(prompt("ENTER AMOUNT:"));
+        if(!amount) return;
+        if(type === 'withdraw' && db.balance >= amount) {
+            db.balance -= amount;
+            alert("CASH DISPENSED");
+        } else if(type === 'deposit') {
+            db.balance += amount;
+        } else {
+            alert("ERROR");
+        }
+        updateUI();
+    }
+
+    function showReceipt() {
+        const r = document.getElementById('receipt');
+        document.getElementById('receipt-data').innerHTML = `DATE: ${new Date().toLocaleDateString()}<br>TIME: ${new Date().toLocaleTimeString()}<br>BALANCE: $${db.balance.toFixed(2)}`;
+        r.style.display = 'block';
+        setTimeout(() => r.style.display = 'none', 4000);
+    }
+
+    // Логика банка
+    function executeMint() {
+        if(db.balance < 4000) return alert("Low balance");
+        const t = {
+            name: document.getElementById('m-name').value,
+            sym: document.getElementById('m-sym').value.toUpperCase(),
+            price: parseFloat(document.getElementById('m-price').value)
+        };
+        db.balance -= 4000;
+        db.tokens.push(t);
+        updateUI();
+        closeOverlays();
+    }
+
+    function sellAsset(sym) {
+        const idx = db.tokens.findIndex(x => x.sym === sym);
+        db.balance += db.tokens[idx].price;
+        db.tokens.splice(idx, 1);
+        updateUI();
+    }
+
+    function openAdmin() { if(prompt("PIN:") === "2026") document.getElementById('admin-ui').style.display='block'; }
+    function openMint() { document.getElementById('mint-ui').style.display = 'block'; }
+    function closeOverlays() { document.querySelectorAll('.overlay').forEach(o => o.style.display='none'); }
+    function saveAdmin() { db.balance = parseFloat(document.getElementById('a-bal').value); updateUI(); closeOverlays(); }
+
+    window.onload = init;
+</script>
+</body>
+</html>
